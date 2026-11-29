@@ -72,44 +72,64 @@ def parse_icmp_response(response, ident, seq):
             return 11
     return None
 
+
 def traceroute(host):
     destination_ip = socket.gethostbyname(host)
     ident = os.getpid() & 0xFFFF
+    max_hops = 30
+    timeout = 2
     sock = socket.socket(
         socket.AF_INET,
         socket.SOCK_RAW,
         socket.IPPROTO_ICMP
     )
     sock.settimeout(2)
+    print(
+        f"Traceroute to {host} ({destination_ip}), "
+        f"max {max_hops} hops"
+    )
     try:
-        ttl = 1
-        seq = 1
-        sock.setsockopt(
-            socket.IPPROTO_IP,
-            socket.IP_TTL,
-            ttl
-        )
-        packet = create_icmp_packet(ident, seq)
-        start_time = time.monotonic()
-        sock.sendto(packet, (destination_ip, 0))
-        response, address = sock.recvfrom(1024)
-        rtt = (time.monotonic() - start_time) * 1000
-        response_type = parse_icmp_response(
-            response, ident, seq
-        )
-        print(f"Response from {address[0]}")
-        print(f"RTT: {rtt:.2f} ms")
-        print(f"Validated ICMP type: {response_type}")
-        if response_type == 11:
-            print("Valid Time Exceeded message!")
-        elif response_type == 0:
-            print("Valid Echo Reply!")
-        else:
-            print("Unrelated or invalid response")
-    except socket.timeout:
-        print("Request timed out")
+        for ttl in range(1, max_hops + 1):
+            seq = ttl
+            sock.setsockopt(
+                socket.IPPROTO_IP,
+                socket.IP_TTL,
+                ttl
+            )
+            packet = create_icmp_packet(ident, seq)
+            start_time = time.monotonic()
+            deadline = start_time + timeout
+            sock.sendto(packet, (destination_ip, 0))
+            destination_reached = False
+            try:
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise socket.timeout()
+                    sock.settimeout(remaining)
+                    response, address = sock.recvfrom(1024)
+                    end_time = time.monotonic()
+                    response_type = parse_icmp_response(
+                        response, ident, seq
+                    )
+                    if response_type is None:
+                        continue
+                    if response_type == 0:
+                        if address[0] != destination_ip:
+                            continue
+                        destination_reached = True
+                    rtt = (end_time - start_time) * 1000
+                    print(f"{ttl} {address[0]} {rtt:.2f} ms")
+                    break
+            except socket.timeout:
+                print(f"{ttl} *")
+            if destination_reached:
+                break
+            if ttl < max_hops:
+                time.sleep(1)
     finally:
         sock.close()
+
 
 parser = argparse.ArgumentParser()
 
