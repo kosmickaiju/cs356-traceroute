@@ -130,14 +130,10 @@ def traceroute(host):
     finally:
         sock.close()
 
-
 parser = argparse.ArgumentParser()
-
 parser.add_argument(
     "host",
     help="Hostname or IP address to trace"
 )
-
 args = parser.parse_args()
-
 traceroute(args.host)
